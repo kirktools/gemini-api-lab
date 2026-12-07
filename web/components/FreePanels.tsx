@@ -179,23 +179,7 @@ export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ 
             上传本地图片（可选）
             <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} />
           </label>
-          {useJsonSchema && (
-          <label className="field-block">
-            自定义 JSON Schema（可自由修改输出字段）
-            <textarea
-              rows={7}
-              className="mono-input"
-              value={jsonSchemaText}
-              onChange={(e) => {
-                setJsonSchemaText(e.target.value);
-                setSchemaError("");
-              }}
-            />
-            {schemaError && <span className="inline-error">{schemaError}</span>}
-          </label>
-        )}
-
-        {imagePreview && (
+          {imagePreview && (
             <button
               className="btn-ghost"
               onClick={() => {
