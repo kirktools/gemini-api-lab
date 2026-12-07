@@ -1,0 +1,15 @@
+# Secrets & local runtime files (never commit)
+.env
+.env.*
+!.env.example
+.local/
+.build/
+
+# Dependencies & build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# OS / Editor
+.DS_Store
+*.log
