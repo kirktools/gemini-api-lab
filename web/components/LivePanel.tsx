@@ -26,6 +26,7 @@ function float32ToPcm16Base64(float32: Float32Array): string {
 }
 
 export const LivePanel: React.FC<Props> = ({ scenario }) => {
+  const [activePreset, setActivePreset] = useState<"assistant" | "translate" | "transcribe">("assistant");
   const [model, setModel] = useState(scenario.defaultModel);
   const [responseMode, setResponseMode] = useState<"audio" | "text">("audio");
   const [systemInstruction, setSystemInstruction] = useState(
@@ -216,9 +217,11 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
           <div className="preset-row">
             <button
               type="button"
-              className="btn-ghost"
+              className={`btn-tab ${activePreset === "assistant" ? "active" : ""}`}
               onClick={() => {
+                setActivePreset("assistant");
                 setModel("gemini-3.8-live");
+                setResponseMode("audio");
                 setSystemInstruction("You are a concise bilingual voice assistant. Reply briefly in Chinese.");
               }}
             >
@@ -226,9 +229,11 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
             </button>
             <button
               type="button"
-              className="btn-ghost"
+              className={`btn-tab ${activePreset === "translate" ? "active" : ""}`}
               onClick={() => {
+                setActivePreset("translate");
                 setModel("gemini-3.5-live-translate-preview");
+                setResponseMode("audio");
                 setSystemInstruction("Translate spoken English into natural Simplified Chinese in real time.");
               }}
             >
@@ -236,8 +241,9 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
             </button>
             <button
               type="button"
-              className="btn-ghost"
+              className={`btn-tab ${activePreset === "transcribe" ? "active" : ""}`}
               onClick={() => {
+                setActivePreset("transcribe");
                 setModel("gemini-3.5-transcribe-live");
                 setResponseMode("text");
                 setSystemInstruction("");
