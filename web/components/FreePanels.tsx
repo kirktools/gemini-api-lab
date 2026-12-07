@@ -308,10 +308,33 @@ export const DecisionsPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ scena
                 )}
                 {ans.type === "choice" && (
                   <div className="choice-grid">
-                    {Object.entries((ans.choice || {}) as Record<string, number>).map(([opt, prob]) => (
-                      <div key={opt} className="bar-row">
+                    <p className="muted small">
+                      最高概率选项：<strong><code>{String(ans.choice)}</code></strong>
+                    </p>
+                    {Object.entries((ans.probabilities || {}) as Record<string, number>)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([opt, prob]) => (
+                        <div key={opt} className="bar-row">
+                          <span>
+                            <code>{opt}</code> ({(prob * 100).toFixed(1)}%)
+                          </span>
+                          <div className="bar-track">
+                            <div className="bar-fill" style={{ width: `${Math.round(prob * 100)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+                {ans.type === "score" && (
+                  <div className="choice-grid">
+                    <p className="muted small">
+                      加权期望分：<strong>{typeof ans.score === "number" ? ans.score.toFixed(2) : String(ans.score)}</strong>
+                    </p>
+                    {Object.entries((ans.probabilities || {}) as Record<string, number>).map(([level, prob]) => (
+                      <div key={level} className="bar-row">
                         <span>
-                          <code>{opt}</code> ({(prob * 100).toFixed(1)}%)
+                          档位 {level}
+                          {ans.legend?.[level] ? `（${ans.legend[level]}）` : ""}：{(prob * 100).toFixed(1)}%
                         </span>
                         <div className="bar-track">
                           <div className="bar-fill" style={{ width: `${Math.round(prob * 100)}%` }} />
@@ -319,11 +342,6 @@ export const DecisionsPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ scena
                       </div>
                     ))}
                   </div>
-                )}
-                {ans.type === "score" && (
-                  <p>
-                    评分期望：<strong>{JSON.stringify(ans.score)}</strong>
-                  </p>
                 )}
               </div>
             ))}
