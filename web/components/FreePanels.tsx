@@ -13,6 +13,21 @@ export interface SharedAudioPayload {
   sourceLabel: string;
 }
 
+const DEFAULT_JSON_SCHEMA = JSON.stringify(
+  {
+    type: "object",
+    properties: {
+      task: { type: "string" },
+      deadline: { type: "string" },
+      priority: { type: "string", enum: ["low", "medium", "high"] },
+      owner: { type: "string" },
+    },
+    required: ["task", "priority"],
+  },
+  null,
+  2,
+);
+
 /* ---------------- 1. 通用文本与多模态理解 ---------------- */
 export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ scenario }) => {
   const [model, setModel] = useState(scenario.defaultModel);
@@ -23,6 +38,8 @@ export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ 
     "1. Investigate the question against primary sources (official docs, source code, specs), not a secondary write-up of them.\n2. Keep the delimiter unchanged.",
   );
   const [useJsonSchema, setUseJsonSchema] = useState(false);
+  const [jsonSchemaText, setJsonSchemaText] = useState(DEFAULT_JSON_SCHEMA);
+  const [schemaError, setSchemaError] = useState("");
   const [imageBase64, setImageBase64] = useState("");
   const [imageMimeType, setImageMimeType] = useState("image/png");
   const [imagePreview, setImagePreview] = useState("");
@@ -74,27 +91,25 @@ export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ 
   };
 
   const run = async () => {
-    setLoading(true);
-    const jsonSchema = useJsonSchema
-      ? {
-          type: "object",
-          properties: {
-            task: { type: "string" },
-            deadline: { type: "string" },
-            priority: { type: "string", enum: ["low", "medium", "high"] },
-            owner: { type: "string" },
-          },
-          required: ["task", "priority"],
-        }
-      : undefined;
+    setSchemaError("");
+    let parsedSchema: Record<string, unknown> | undefined;
+    if (useJsonSchema) {
+      try {
+        parsedSchema = JSON.parse(jsonSchemaText) as Record<string, unknown>;
+      } catch {
+        setSchemaError("JSON Schema 格式不合法，请检查引号或逗号。");
+        return;
+      }
+    }
 
+    setLoading(true);
     const res = await postScenario<{ text: string }>("/api/free/text-multimodal", {
       model,
       prompt,
       systemInstruction,
       imageBase64: imageBase64 || undefined,
       imageMimeType: imageBase64 ? imageMimeType : undefined,
-      jsonSchema,
+      jsonSchema: parsedSchema,
     });
     setResult(res);
     setLoading(false);
@@ -153,7 +168,23 @@ export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ 
             上传本地图片（可选）
             <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} />
           </label>
-          {imagePreview && (
+          {useJsonSchema && (
+          <label className="field-block">
+            自定义 JSON Schema（可自由修改输出字段）
+            <textarea
+              rows={7}
+              className="mono-input"
+              value={jsonSchemaText}
+              onChange={(e) => {
+                setJsonSchemaText(e.target.value);
+                setSchemaError("");
+              }}
+            />
+            {schemaError && <span className="inline-error">{schemaError}</span>}
+          </label>
+        )}
+
+        {imagePreview && (
             <button
               className="btn-ghost"
               onClick={() => {
@@ -165,6 +196,22 @@ export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ 
             </button>
           )}
         </div>
+
+        {useJsonSchema && (
+          <label className="field-block">
+            自定义 JSON Schema（可自由修改输出字段）
+            <textarea
+              rows={7}
+              className="mono-input"
+              value={jsonSchemaText}
+              onChange={(e) => {
+                setJsonSchemaText(e.target.value);
+                setSchemaError("");
+              }}
+            />
+            {schemaError && <span className="inline-error">{schemaError}</span>}
+          </label>
+        )}
 
         {imagePreview && (
           <div className="preview-box">
@@ -191,64 +238,189 @@ export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ 
 };
 
 /* ---------------- 2. 校准决策与分类路由 ---------------- */
+type EditableDecisionQuestion = {
+  id: string;
+  key: string;
+  type: "noul" | "choice" | "score";
+  instructions: string;
+  /** For choice: one "option_key: description" per line; for score: one level description per line */
+  criteriaText: string;
+};
+
+const DECISION_PRESETS: Record<
+  "clipboard" | "support",
+  { input: string; questions: EditableDecisionQuestion[] }
+> = {
+  clipboard: {
+    input: "export DEMO_API_TOKEN=demo_placeholder_token_not_real && pnpm --dir gemini-api-lab dev",
+    questions: [
+      {
+        id: "q1",
+        key: "contains_secret",
+        type: "noul",
+        instructions: "Does this clipboard text look like it contains an API key, password, or token?",
+        criteriaText: "",
+      },
+      {
+        id: "q2",
+        key: "needs_translation",
+        type: "noul",
+        instructions: "Is this mostly English prose that a Chinese user might want translated?",
+        criteriaText: "",
+      },
+      {
+        id: "q3",
+        key: "clipboard_route",
+        type: "choice",
+        instructions: "Pick the best tool action for this clipboard snippet.",
+        criteriaText: [
+          "shell_or_code: Terminal command or source code",
+          "web_url: A URL or web link",
+          "english_prose: Natural language English text suitable for translation",
+          "sensitive_secret: API key, token, or credentials that should not be uploaded",
+        ].join("\n"),
+      },
+    ],
+  },
+  support: {
+    input: "The translation popup keeps returning HTTP 503 and I cannot translate my slides before the meeting!",
+    questions: [
+      {
+        id: "s1",
+        key: "is_urgent",
+        type: "noul",
+        instructions: "Is the user reporting a blocking failure or urgent issue?",
+        criteriaText: "",
+      },
+      {
+        id: "s2",
+        key: "sentiment_score",
+        type: "score",
+        instructions: "Rate user satisfaction from 0 (very frustrated) to 2 (happy).",
+        criteriaText: [
+          "Very frustrated / blocked",
+          "Neutral / asking a question",
+          "Happy / positive",
+        ].join("\n"),
+      },
+    ],
+  },
+};
+
 export const DecisionsPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ scenario }) => {
-  const [input, setInput] = useState(
-    "export DEMO_API_TOKEN=demo_placeholder_token_not_real && pnpm --dir gemini-api-lab dev",
+  const [input, setInput] = useState(DECISION_PRESETS.clipboard.input);
+  const [questions, setQuestions] = useState<EditableDecisionQuestion[]>(
+    () => DECISION_PRESETS.clipboard.questions.map((q) => ({ ...q })),
   );
-  const [preset, setPreset] = useState<"clipboard" | "support">("clipboard");
+  const [activePreset, setActivePreset] = useState<"clipboard" | "support" | "custom">("clipboard");
+  const [formError, setFormError] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ApiResult<{ answers: Record<string, any> }> | null>(null);
 
-  const questionsMap = {
-    clipboard: {
-      contains_secret: {
-        type: "noul" as const,
-        instructions: "Does this clipboard text look like it contains an API key, password, or token?",
-      },
-      needs_translation: {
-        type: "noul" as const,
-        instructions: "Is this mostly English prose that a Chinese user might want translated?",
-      },
-      clipboard_route: {
-        type: "choice" as const,
-        instructions: "Pick the best tool action for this clipboard snippet.",
-        criteria: {
-          shell_or_code: "Terminal command or source code",
-          web_url: "A URL or web link",
-          english_prose: "Natural language English text suitable for translation",
-          sensitive_secret: "API key, token, or credentials that should not be uploaded",
-        },
-      },
-    },
-    support: {
-      is_urgent: {
-        type: "noul" as const,
-        instructions: "Is the user reporting a blocking failure or urgent issue?",
-      },
-      sentiment_score: {
-        type: "score" as const,
-        instructions: "Rate user satisfaction from 1 (very frustrated) to 3 (happy).",
-        criteria: ["Very frustrated / blocked", "Neutral / asking a question", "Happy / positive"],
-      },
-    },
+  const switchPreset = (next: "clipboard" | "support") => {
+    setActivePreset(next);
+    setFormError("");
+    setResult(null);
+    setInput(DECISION_PRESETS[next].input);
+    setQuestions(DECISION_PRESETS[next].questions.map((q) => ({ ...q })));
   };
 
-  const switchPreset = (next: "clipboard" | "support") => {
-    setPreset(next);
-    setResult(null);
-    if (next === "clipboard") {
-      setInput("export DEMO_API_TOKEN=demo_placeholder_token_not_real && pnpm --dir gemini-api-lab dev");
-    } else {
-      setInput("The translation popup keeps returning HTTP 503 and I cannot translate my slides before the meeting!");
-    }
+  const updateQuestion = (id: string, patch: Partial<EditableDecisionQuestion>) => {
+    setActivePreset("custom");
+    setFormError("");
+    setQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  };
+
+  const addQuestion = (type: "noul" | "choice" | "score") => {
+    setActivePreset("custom");
+    setFormError("");
+    const idx = questions.length + 1;
+    const template: EditableDecisionQuestion =
+      type === "noul"
+        ? {
+            id: `custom_${Date.now()}_${idx}`,
+            key: `check_${idx}`,
+            type: "noul",
+            instructions: "Does the input meet your custom condition?",
+            criteriaText: "",
+          }
+        : type === "choice"
+          ? {
+              id: `custom_${Date.now()}_${idx}`,
+              key: `category_${idx}`,
+              type: "choice",
+              instructions: "Classify the input into one of the options below.",
+              criteriaText: "option_a: First category description\noption_b: Second category description",
+            }
+          : {
+              id: `custom_${Date.now()}_${idx}`,
+              key: `score_${idx}`,
+              type: "score",
+              instructions: "Rate the quality from low to high.",
+              criteriaText: "Poor\nAverage\nExcellent",
+            };
+    setQuestions((prev) => [...prev, template]);
+  };
+
+  const removeQuestion = (id: string) => {
+    setActivePreset("custom");
+    setQuestions((prev) => prev.filter((q) => q.id !== id));
   };
 
   const run = async () => {
+    setFormError("");
+    if (questions.length === 0) {
+      setFormError("请至少保留 1 个评估问题。");
+      return;
+    }
+
+    const payloadQuestions: Record<string, unknown> = {};
+    for (const q of questions) {
+      const key = q.key.trim();
+      const instructions = q.instructions.trim();
+      if (!key || !instructions) {
+        setFormError("每个问题都需要填写「问题标识 (key)」和「判断指令」。");
+        return;
+      }
+      if (q.type === "noul") {
+        payloadQuestions[key] = { type: "noul", instructions };
+      } else if (q.type === "choice") {
+        const criteria: Record<string, string> = {};
+        for (const rawLine of q.criteriaText.split("\n")) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          const sep = line.indexOf(":");
+          if (sep === -1) {
+            criteria[line] = line;
+          } else {
+            const optKey = line.slice(0, sep).trim();
+            const optDesc = line.slice(sep + 1).trim() || optKey;
+            if (optKey) criteria[optKey] = optDesc;
+          }
+        }
+        if (Object.keys(criteria).length < 2) {
+          setFormError(`单选题 "${key}" 至少需要 2 行选项（格式：选项ID: 说明）。`);
+          return;
+        }
+        payloadQuestions[key] = { type: "choice", instructions, criteria };
+      } else {
+        const criteria = q.criteriaText
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (criteria.length < 2) {
+          setFormError(`打分题 "${key}" 至少需要 2 个档位（每行一个档位说明）。`);
+          return;
+        }
+        payloadQuestions[key] = { type: "score", instructions, criteria };
+      }
+    }
+
     setLoading(true);
     const res = await postScenario<{ answers: Record<string, any> }>("/api/free/decisions", {
       model: scenario.defaultModel,
       input,
-      questions: questionsMap[preset],
+      questions: payloadQuestions,
     });
     setResult(res);
     setLoading(false);
@@ -258,12 +430,19 @@ export const DecisionsPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ scena
     <div className="panel-stack">
       <div className="card">
         <div className="preset-row">
-          <button className="btn-ghost" onClick={() => switchPreset("clipboard")}>
-            预设 1：剪贴板智能路由 + 隐私拦截（适合 hotkey）
+          <button
+            className={activePreset === "clipboard" ? "btn-primary" : "btn-ghost"}
+            onClick={() => switchPreset("clipboard")}
+          >
+            预设 1：剪贴板智能路由 + 隐私拦截
           </button>
-          <button className="btn-ghost" onClick={() => switchPreset("support")}>
+          <button
+            className={activePreset === "support" ? "btn-primary" : "btn-ghost"}
+            onClick={() => switchPreset("support")}
+          >
             预设 2：用户反馈紧急度 + 满意度打分
           </button>
+          {activePreset === "custom" && <span className="badge badge-warn">已自定义修改</span>}
         </div>
 
         <label className="field-block">
@@ -271,10 +450,77 @@ export const DecisionsPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ scena
           <textarea rows={3} value={input} onChange={(e) => setInput(e.target.value)} />
         </label>
 
-        <div className="muted small">
-          本次将使用 <code>{scenario.defaultModel}</code> 一次并行评估{" "}
-          <strong>{Object.keys(questionsMap[preset]).length}</strong> 个问题（输出 0 Token，直接返回校准概率）。
+        <div className="sub-header-row">
+          <span>评估问题列表（共 {questions.length} 题，一次并行返回）</span>
+          <div className="preset-row compact">
+            <button type="button" className="btn-ghost" onClick={() => addQuestion("noul")}>
+              + 是非题 (noul)
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => addQuestion("choice")}>
+              + 单选题 (choice)
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => addQuestion("score")}>
+              + 打分题 (score)
+            </button>
+          </div>
         </div>
+
+        <div className="editor-list">
+          {questions.map((q) => (
+            <div key={q.id} className="editor-card">
+              <div className="editor-card-head">
+                <input
+                  type="text"
+                  className="key-input"
+                  value={q.key}
+                  placeholder="问题标识 key"
+                  onChange={(e) => updateQuestion(q.id, { key: e.target.value })}
+                />
+                <select
+                  value={q.type}
+                  onChange={(e) =>
+                    updateQuestion(q.id, {
+                      type: e.target.value as EditableDecisionQuestion["type"],
+                    })
+                  }
+                >
+                  <option value="noul">是非题 (noul)</option>
+                  <option value="choice">单选题 (choice)</option>
+                  <option value="score">打分题 (score)</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => removeQuestion(q.id)}
+                  title="删除此问题"
+                >
+                  删除
+                </button>
+              </div>
+              <input
+                type="text"
+                value={q.instructions}
+                placeholder="输入要判断的问题描述（支持中英文）"
+                onChange={(e) => updateQuestion(q.id, { instructions: e.target.value })}
+              />
+              {q.type !== "noul" && (
+                <textarea
+                  rows={3}
+                  className="mono-input"
+                  value={q.criteriaText}
+                  placeholder={
+                    q.type === "choice"
+                      ? "每行一个选项，格式：option_id: 选项说明"
+                      : "每行一个打分档位（从低到高）"
+                  }
+                  onChange={(e) => updateQuestion(q.id, { criteriaText: e.target.value })}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+
+        {formError && <p className="inline-error">{formError}</p>}
 
         <div className="action-row">
           <button className="btn-primary" disabled={loading || !input.trim()} onClick={run}>
@@ -451,8 +697,9 @@ export const TtsPanel: React.FC<{
 }> = ({ scenario, onSendToTranscribe }) => {
   const [model, setModel] = useState(scenario.defaultModel);
   const [style, setStyle] = useState("Clear, natural podcast host");
+  const [voice, setVoice] = useState("");
   const [text, setText] = useState(
-    "Hello Kirk! This audio was synthesized by Gemini 3.8 TTS. Click the button below to transcribe it back into text.",
+    "Hello! This audio was synthesized by Gemini 3.8 TTS. Click the button below to transcribe it back into text.",
   );
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<
@@ -463,7 +710,7 @@ export const TtsPanel: React.FC<{
     setLoading(true);
     const res = await postScenario<{ audioBase64: string; mimeType: string; text: string }>(
       "/api/free/tts",
-      { model, text, style },
+      { model, text, style, voice: voice.trim() || undefined },
     );
     setResult(res);
     setLoading(false);
@@ -508,10 +755,21 @@ export const TtsPanel: React.FC<{
           </select>
         </label>
 
-        <label className="field-block">
-          语气 / 风格提示（可选）
-          <input type="text" value={style} onChange={(e) => setStyle(e.target.value)} />
-        </label>
+        <div className="form-grid">
+          <label>
+            语气 / 风格提示（可选）
+            <input type="text" value={style} onChange={(e) => setStyle(e.target.value)} />
+          </label>
+          <label>
+            指定音色名 Voice（可选，留空走默认）
+            <input
+              type="text"
+              placeholder="如 Kore / Puck / Aoede"
+              value={voice}
+              onChange={(e) => setVoice(e.target.value)}
+            />
+          </label>
+        </div>
 
         <label className="field-block">
           待合成文本
@@ -778,8 +1036,24 @@ export const AgentsRoboticsPanel: React.FC = () => {
   const [roboticsPrompt, setRoboticsPrompt] = useState(
     'Point to the "Retry Deploy" button and the "Cancel" button in this UI screenshot. Return JSON with label and [y, x] normalized coordinates.',
   );
+  const [customImageBase64, setCustomImageBase64] = useState("");
+  const [customImageMime, setCustomImageMime] = useState("image/png");
+  const [customImagePreview, setCustomImagePreview] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ApiResult<{ text: string }> | null>(null);
+
+  const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      setCustomImagePreview(dataUrl);
+      setCustomImageMime(file.type || "image/png");
+      setCustomImageBase64(dataUrl.split(",")[1] || "");
+    };
+    reader.readAsDataURL(file);
+  };
 
   const run = async () => {
     setLoading(true);
@@ -789,11 +1063,13 @@ export const AgentsRoboticsPanel: React.FC = () => {
       });
       setResult(res);
     } else {
-      const sample = generateSampleScreenshotPng();
+      const imagePayload = customImageBase64
+        ? { base64: customImageBase64, mimeType: customImageMime }
+        : { base64: generateSampleScreenshotPng().base64, mimeType: "image/png" };
       const res = await postScenario<{ text: string }>("/api/free/robotics", {
         prompt: roboticsPrompt,
-        imageBase64: sample.base64,
-        imageMimeType: "image/png",
+        imageBase64: imagePayload.base64,
+        imageMimeType: imagePayload.mimeType,
       });
       setResult(res);
     }
@@ -834,14 +1110,38 @@ export const AgentsRoboticsPanel: React.FC = () => {
             />
           </label>
         ) : (
-          <label className="field-block">
-            空间坐标定位指令（自动使用内置 UI 弹窗示例图）
-            <textarea
-              rows={3}
-              value={roboticsPrompt}
-              onChange={(e) => setRoboticsPrompt(e.target.value)}
-            />
-          </label>
+          <>
+            <label className="field-block">
+              空间坐标定位指令（未上传图片时默认使用内置 UI 弹窗示例图）
+              <textarea
+                rows={3}
+                value={roboticsPrompt}
+                onChange={(e) => setRoboticsPrompt(e.target.value)}
+              />
+            </label>
+            <div className="inline-tools">
+              <label className="file-btn">
+                上传自定义图片（可选）
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleImageFile} />
+              </label>
+              {customImagePreview && (
+                <button
+                  className="btn-ghost"
+                  onClick={() => {
+                    setCustomImageBase64("");
+                    setCustomImagePreview("");
+                  }}
+                >
+                  恢复内置示例图
+                </button>
+              )}
+            </div>
+            {customImagePreview && (
+              <div className="preview-box">
+                <img src={customImagePreview} alt="robotics preview" />
+              </div>
+            )}
+          </>
         )}
 
         <div className="action-row">
