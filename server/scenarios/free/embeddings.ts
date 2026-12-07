@@ -25,12 +25,18 @@ export async function runEmbeddings(params: EmbeddingsParams) {
   return runTimed(params.model, async () => {
     const ai = createGenAIClient(params.apiKey);
     const docs = params.documents.map((d) => d.trim()).filter(Boolean);
-    const response = await ai.models.embedContent({
-      model: params.model,
-      contents: [params.query, ...docs],
-    });
+    const allTexts = [params.query, ...docs];
 
-    const vectors = (response.embeddings ?? []).map((e) => e.values ?? []);
+    const responses = await Promise.all(
+      allTexts.map((text) =>
+        ai.models.embedContent({
+          model: params.model,
+          contents: text,
+        }),
+      ),
+    );
+
+    const vectors = responses.map((res) => res.embeddings?.[0]?.values ?? []);
     const queryVec = vectors[0] ?? [];
     const ranked = docs
       .map((text, index) => ({
