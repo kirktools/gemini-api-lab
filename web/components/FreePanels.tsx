@@ -1155,7 +1155,15 @@ export const AgentsRoboticsPanel: React.FC = () => {
           <pre className="output-text">{result.data.text}</pre>
         </div>
       )}
-      <ResultInspector result={result} loading={loading} />
+      <ResultInspector
+        result={result}
+        loading={loading}
+        loadingHint={
+          subMode === "antigravity"
+            ? "Antigravity Agent 正在 Google 云端冷启动 Linux 沙箱并执行任务，首次通常需要 15–45 秒，超时上限 90 秒。"
+            : undefined
+        }
+      />
     </div>
   );
 };

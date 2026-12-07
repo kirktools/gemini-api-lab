@@ -49,7 +49,7 @@ export function attachLiveWebSocketProxy(wss: WebSocketServer) {
           const model = msg.model || "gemini-3.8-live";
           assertModelAllowed(model);
           const apiKey = resolveApiKey(undefined, msg.apiKey);
-          const ai = createGenAIClient(apiKey);
+          const ai = createGenAIClient(apiKey, { apiVersion: "v1beta" });
 
           const isTranscribeOnly = model.includes("transcribe");
           const modalities =

@@ -9,17 +9,25 @@ export async function runAntigravityAgent(params: AntigravityAgentParams) {
   const agent = "antigravity-preview-09-2026";
   return runTimed(agent, async () => {
     const ai = createGenAIClient(params.apiKey, { apiVersion: "v1beta" });
-    const interaction = await ai.interactions.create({
-      agent,
-      input: params.prompt,
-      environment: "remote" as never,
-    });
+    const interaction = await ai.interactions.create(
+      {
+        agent,
+        input: params.prompt,
+        environment: "remote" as never,
+      },
+      { timeout: 90_000 },
+    );
+
+    const steps = ((interaction as unknown as { steps?: Array<{ type?: string }> }).steps ?? []).map(
+      (s) => s.type || "step",
+    );
 
     return {
       data: {
         text: interaction.output_text ?? "",
         interactionId: interaction.id,
         status: interaction.status,
+        steps,
       },
       usage: interaction.usage,
       raw: interaction,

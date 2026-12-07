@@ -1,16 +1,34 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import type { ApiResult } from "../api";
 
 interface Props {
   result: ApiResult | null;
   loading: boolean;
+  loadingHint?: string;
 }
 
-export const ResultInspector: React.FC<Props> = ({ result, loading }) => {
+export const ResultInspector: React.FC<Props> = ({ result, loading, loadingHint }) => {
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!loading) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec((Date.now() - started) / 1000);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [loading]);
+
   if (loading) {
     return (
       <div className="inspector loading-box">
-        <span className="spinner" /> 正在请求 Gemini API...
+        <div>
+          <span className="spinner" /> 正在请求 Gemini API...（已等待 {elapsedSec.toFixed(1)}s）
+        </div>
+        {loadingHint && <p className="muted small">{loadingHint}</p>}
       </div>
     );
   }

@@ -18,8 +18,9 @@ import {
 } from "./components/FreePanels";
 import { LivePanel } from "./components/LivePanel";
 import { PaidCatalogView } from "./components/PaidCatalogView";
+import { PaidImageEditPanel } from "./components/PaidImageEditPanel";
 
-type ActiveTab = FreeScenarioId | "paid";
+type ActiveTab = FreeScenarioId | "paid" | "paid-image-edit";
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>("text-multimodal");
@@ -113,13 +114,23 @@ export const App: React.FC = () => {
             </button>
           ))}
 
-          <div className="nav-section-title">付费部分 · 暂未启用</div>
+          <div className="nav-section-title">付费部分 · Tier 1+</div>
+          <button
+            className={`nav-item ${activeTab === "paid-image-edit" ? "active" : ""}`}
+            onClick={() => setActiveTab("paid-image-edit")}
+          >
+            <div className="nav-item-top">
+              <span>AI 修图与美颜 (Nano Banana)</span>
+              <span className="tag-mini">付费</span>
+            </div>
+            <small>人像美颜 / 调色 / 换背景 / 对比</small>
+          </button>
           <button
             className={`nav-item ${activeTab === "paid" ? "active" : ""}`}
             onClick={() => setActiveTab("paid")}
           >
             <div className="nav-item-top">
-              <span>付费模型分类占位 ({PAID_CATEGORIES.length} 类)</span>
+              <span>全部付费模型分类 ({PAID_CATEGORIES.length} 类)</span>
               <span className="tag-mini">Tier 1+</span>
             </div>
             <small>Carbon / Nano Banana / Omni / Genie 4</small>
@@ -127,7 +138,9 @@ export const App: React.FC = () => {
         </aside>
 
         <main className="workspace">
-          {activeTab === "paid" ? (
+          {activeTab === "paid-image-edit" ? (
+            <PaidImageEditPanel allowPaidModels={allowPaidModels} />
+          ) : activeTab === "paid" ? (
             <PaidCatalogView categories={PAID_CATEGORIES} allowPaidModels={allowPaidModels} />
           ) : (
             activeScenario && (

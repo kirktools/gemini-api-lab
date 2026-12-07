@@ -17,6 +17,7 @@ import { runTranscribe } from "./scenarios/free/transcribe.js";
 import { attachLiveWebSocketProxy } from "./scenarios/free/liveProxy.js";
 import { runMusicClip } from "./scenarios/free/music.js";
 import { runAntigravityAgent, runRoboticsSpatial } from "./scenarios/free/agentsRobotics.js";
+import { runPaidImageEdit } from "./scenarios/paid/imageEdit.js";
 
 const app = express();
 app.use(express.json({ limit: "25mb" }));
@@ -161,6 +162,24 @@ app.post("/api/free/robotics", async (req, res) => {
     const { prompt, imageBase64, imageMimeType } = req.body;
     const result = await runRoboticsSpatial({
       apiKey,
+      prompt,
+      imageBase64,
+      imageMimeType,
+    });
+    res.json(result);
+  } catch (error) {
+    const { status, body } = formatErrorResponse(error);
+    res.status(status).json(body);
+  }
+});
+
+app.post("/api/paid/image-edit", async (req, res) => {
+  try {
+    const apiKey = resolveApiKey(req);
+    const { model, prompt, imageBase64, imageMimeType } = req.body;
+    const result = await runPaidImageEdit({
+      apiKey,
+      model,
       prompt,
       imageBase64,
       imageMimeType,
