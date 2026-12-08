@@ -22,6 +22,10 @@ export function hasEnvApiKey(): boolean {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 
+export function hasPaidEnvApiKey(): boolean {
+  return Boolean(process.env.GEMINI_PAID_API_KEY?.trim());
+}
+
 export function resolveApiKey(req?: Request, explicitKey?: string): string {
   const headerKey = req?.header("x-gemini-api-key")?.trim();
   const key = explicitKey?.trim() || headerKey || process.env.GEMINI_API_KEY?.trim();
@@ -29,7 +33,24 @@ export function resolveApiKey(req?: Request, explicitKey?: string): string {
     throw new LabHttpError(
       401,
       "MISSING_API_KEY",
-      "未检测到 GEMINI_API_KEY。请在本地 .env 中配置，或在页面顶部临时填入当前会话 Key。",
+      "未检测到免费区 GEMINI_API_KEY。请在本地 .env 中配置，或在页面顶部临时填入当前会话 Key。",
+    );
+  }
+  return key;
+}
+
+export function resolvePaidApiKey(req?: Request, explicitKey?: string): string {
+  const headerKey = req?.header("x-gemini-api-key")?.trim();
+  const key =
+    explicitKey?.trim() ||
+    headerKey ||
+    process.env.GEMINI_PAID_API_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim();
+  if (!key) {
+    throw new LabHttpError(
+      401,
+      "MISSING_PAID_API_KEY",
+      "未检测到付费区 GEMINI_PAID_API_KEY。请在本地 .env 中配置付费项目的 Key，或在页面顶部临时填入。",
     );
   }
   return key;

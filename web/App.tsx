@@ -19,16 +19,102 @@ import {
 import { LivePanel } from "./components/LivePanel";
 import { PaidCatalogView } from "./components/PaidCatalogView";
 import { PaidImageEditPanel } from "./components/PaidImageEditPanel";
+import {
+  PaidDeepResearchPanel,
+  PaidFlagshipPanel,
+  PaidGenieWorldPanel,
+  PaidMusicOfflinePanel,
+  PaidVideoPanel,
+} from "./components/PaidPanels";
 
-type ActiveTab = FreeScenarioId | "paid" | "paid-image-edit";
+type PaidTabId =
+  | "paid-flagship"
+  | "paid-image-edit"
+  | "paid-video"
+  | "paid-music-offline"
+  | "paid-deep-agents"
+  | "paid-world"
+  | "paid-overview";
+
+type ActiveTab = FreeScenarioId | PaidTabId;
+
+const PAID_NAV_ITEMS: Array<{ id: PaidTabId; title: string; subtitle: string; tag: string }> = [
+  {
+    id: "paid-flagship",
+    title: "1. 旗舰推理与代码",
+    subtitle: "Gemini 4 Carbon / Neon / Argon",
+    tag: "Tier 1+",
+  },
+  {
+    id: "paid-image-edit",
+    title: "2. AI 修图与美颜",
+    subtitle: "Nano Banana 2.1 / Pro / Lite",
+    tag: "Tier 1+",
+  },
+  {
+    id: "paid-video",
+    title: "3. 视频生成与编辑",
+    subtitle: "Gemini Omni 1.2 Flash",
+    tag: "Tier 1+",
+  },
+  {
+    id: "paid-music-offline",
+    title: "4. 离线高保真音乐",
+    subtitle: "Lyria 3.5",
+    tag: "Tier 1+",
+  },
+  {
+    id: "paid-deep-agents",
+    title: "5. 深度研究 Agent",
+    subtitle: "Deep Research (后台轮询)",
+    tag: "Tier 1+",
+  },
+  {
+    id: "paid-world",
+    title: "6. 实时交互世界模拟",
+    subtitle: "Genie 4 (WebRTC 说明)",
+    tag: "说明",
+  },
+  {
+    id: "paid-overview",
+    title: "付费模型总览表",
+    subtitle: `全部 ${PAID_CATEGORIES.length} 大分类清单`,
+    tag: "总览",
+  },
+];
+
+const VALID_TABS = new Set<string>([
+  ...FREE_SCENARIOS.map((s) => s.id),
+  ...PAID_NAV_ITEMS.map((p) => p.id),
+]);
+
+function readTabFromHash(): ActiveTab {
+  const raw = window.location.hash.replace(/^#\/?/, "").trim();
+  return VALID_TABS.has(raw) ? (raw as ActiveTab) : "text-multimodal";
+}
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("text-multimodal");
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(() => readTabFromHash());
   const [hasEnvApiKey, setHasEnvApiKey] = useState(false);
+  const [hasPaidEnvApiKey, setHasPaidEnvApiKey] = useState(false);
   const [allowPaidModels, setAllowPaidModels] = useState(false);
   const [sessionKey, setSessionKeyState] = useState(() => getSessionApiKey());
   const [keyInput, setKeyInput] = useState("");
   const [sharedAudio, setSharedAudio] = useState<SharedAudioPayload | null>(null);
+
+  const navigate = (tab: ActiveTab) => {
+    setActiveTabState(tab);
+    const targetHash = `#/${tab}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  };
+
+  useEffect(() => {
+    const onHashChange = () => setActiveTabState(readTabFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     fetch("/api/health")
@@ -36,6 +122,7 @@ export const App: React.FC = () => {
       .then((data) => {
         if (data?.ok) {
           setHasEnvApiKey(Boolean(data.hasEnvApiKey));
+          setHasPaidEnvApiKey(Boolean(data.hasPaidEnvApiKey));
           setAllowPaidModels(Boolean(data.allowPaidModels));
         }
       })
@@ -77,10 +164,15 @@ export const App: React.FC = () => {
                 清除临时 Key
               </button>
             </>
-          ) : hasEnvApiKey ? (
-            <span className="badge badge-ok">已加载本地 .env GEMINI_API_KEY</span>
           ) : (
-            <span className="badge badge-danger">未配置 .env Key</span>
+            <>
+              {hasEnvApiKey ? (
+                <span className="badge badge-ok">免费 Key 已就绪</span>
+              ) : (
+                <span className="badge badge-danger">未配置免费 Key</span>
+              )}
+              {hasPaidEnvApiKey && <span className="badge badge-warn">付费 Key 已就绪</span>}
+            </>
           )}
           <input
             type="password"
@@ -102,7 +194,7 @@ export const App: React.FC = () => {
             <button
               key={item.id}
               className={`nav-item ${activeTab === item.id ? "active" : ""}`}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => navigate(item.id)}
             >
               <div className="nav-item-top">
                 <span>
@@ -115,32 +207,35 @@ export const App: React.FC = () => {
           ))}
 
           <div className="nav-section-title">付费部分 · Tier 1+</div>
-          <button
-            className={`nav-item ${activeTab === "paid-image-edit" ? "active" : ""}`}
-            onClick={() => setActiveTab("paid-image-edit")}
-          >
-            <div className="nav-item-top">
-              <span>AI 修图与美颜 (Nano Banana)</span>
-              <span className="tag-mini">付费</span>
-            </div>
-            <small>人像美颜 / 调色 / 换背景 / 对比</small>
-          </button>
-          <button
-            className={`nav-item ${activeTab === "paid" ? "active" : ""}`}
-            onClick={() => setActiveTab("paid")}
-          >
-            <div className="nav-item-top">
-              <span>全部付费模型分类 ({PAID_CATEGORIES.length} 类)</span>
-              <span className="tag-mini">Tier 1+</span>
-            </div>
-            <small>Carbon / Nano Banana / Omni / Genie 4</small>
-          </button>
+          {PAID_NAV_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              className={`nav-item ${activeTab === item.id ? "active" : ""}`}
+              onClick={() => navigate(item.id)}
+            >
+              <div className="nav-item-top">
+                <span>{item.title}</span>
+                <span className="tag-mini">{item.tag}</span>
+              </div>
+              <small>{item.subtitle}</small>
+            </button>
+          ))}
         </aside>
 
         <main className="workspace">
-          {activeTab === "paid-image-edit" ? (
+          {activeTab === "paid-flagship" ? (
+            <PaidFlagshipPanel allowPaidModels={allowPaidModels} />
+          ) : activeTab === "paid-image-edit" ? (
             <PaidImageEditPanel allowPaidModels={allowPaidModels} />
-          ) : activeTab === "paid" ? (
+          ) : activeTab === "paid-video" ? (
+            <PaidVideoPanel allowPaidModels={allowPaidModels} />
+          ) : activeTab === "paid-music-offline" ? (
+            <PaidMusicOfflinePanel allowPaidModels={allowPaidModels} />
+          ) : activeTab === "paid-deep-agents" ? (
+            <PaidDeepResearchPanel allowPaidModels={allowPaidModels} />
+          ) : activeTab === "paid-world" ? (
+            <PaidGenieWorldPanel allowPaidModels={allowPaidModels} />
+          ) : activeTab === "paid-overview" ? (
             <PaidCatalogView categories={PAID_CATEGORIES} allowPaidModels={allowPaidModels} />
           ) : (
             activeScenario && (
@@ -168,7 +263,7 @@ export const App: React.FC = () => {
                     scenario={activeScenario}
                     onSendToTranscribe={(payload) => {
                       setSharedAudio(payload);
-                      setActiveTab("transcribe");
+                      navigate("transcribe");
                     }}
                   />
                 )}

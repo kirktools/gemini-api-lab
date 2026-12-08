@@ -6,8 +6,10 @@ import { FREE_SCENARIOS, PAID_CATEGORIES } from "../shared/catalog.js";
 import {
   formatErrorResponse,
   hasEnvApiKey,
+  hasPaidEnvApiKey,
   isPaidModelsAllowed,
   resolveApiKey,
+  resolvePaidApiKey,
 } from "./client.js";
 import { runTextMultimodal } from "./scenarios/free/textMultimodal.js";
 import { runDecisions } from "./scenarios/free/decisions.js";
@@ -18,6 +20,10 @@ import { attachLiveWebSocketProxy } from "./scenarios/free/liveProxy.js";
 import { runMusicClip } from "./scenarios/free/music.js";
 import { runAntigravityAgent, runRoboticsSpatial } from "./scenarios/free/agentsRobotics.js";
 import { runPaidImageEdit } from "./scenarios/paid/imageEdit.js";
+import { runPaidFlagship } from "./scenarios/paid/flagship.js";
+import { runPaidVideoGen } from "./scenarios/paid/videoGen.js";
+import { runPaidMusicOffline } from "./scenarios/paid/musicOffline.js";
+import { pollDeepResearch, startDeepResearch } from "./scenarios/paid/deepResearch.js";
 
 const app = express();
 app.use(express.json({ limit: "25mb" }));
@@ -26,6 +32,7 @@ app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     hasEnvApiKey: hasEnvApiKey(),
+    hasPaidEnvApiKey: hasPaidEnvApiKey(),
     allowPaidModels: isPaidModelsAllowed(),
   });
 });
@@ -36,6 +43,7 @@ app.get("/api/catalog", (_req, res) => {
     freeScenarios: FREE_SCENARIOS,
     paidCategories: PAID_CATEGORIES,
     hasEnvApiKey: hasEnvApiKey(),
+    hasPaidEnvApiKey: hasPaidEnvApiKey(),
     allowPaidModels: isPaidModelsAllowed(),
   });
 });
@@ -175,7 +183,7 @@ app.post("/api/free/robotics", async (req, res) => {
 
 app.post("/api/paid/image-edit", async (req, res) => {
   try {
-    const apiKey = resolveApiKey(req);
+    const apiKey = resolvePaidApiKey(req);
     const { model, prompt, imageBase64, imageMimeType } = req.body;
     const result = await runPaidImageEdit({
       apiKey,
@@ -184,6 +192,77 @@ app.post("/api/paid/image-edit", async (req, res) => {
       imageBase64,
       imageMimeType,
     });
+    res.json(result);
+  } catch (error) {
+    const { status, body } = formatErrorResponse(error);
+    res.status(status).json(body);
+  }
+});
+
+app.post("/api/paid/flagship", async (req, res) => {
+  try {
+    const apiKey = resolvePaidApiKey(req);
+    const { model, prompt, systemInstruction, thinkingLevel } = req.body;
+    const result = await runPaidFlagship({
+      apiKey,
+      model,
+      prompt,
+      systemInstruction,
+      thinkingLevel,
+    });
+    res.json(result);
+  } catch (error) {
+    const { status, body } = formatErrorResponse(error);
+    res.status(status).json(body);
+  }
+});
+
+app.post("/api/paid/video", async (req, res) => {
+  try {
+    const apiKey = resolvePaidApiKey(req);
+    const { model, prompt, imageBase64, imageMimeType } = req.body;
+    const result = await runPaidVideoGen({
+      apiKey,
+      model,
+      prompt,
+      imageBase64,
+      imageMimeType,
+    });
+    res.json(result);
+  } catch (error) {
+    const { status, body } = formatErrorResponse(error);
+    res.status(status).json(body);
+  }
+});
+
+app.post("/api/paid/music-offline", async (req, res) => {
+  try {
+    const apiKey = resolvePaidApiKey(req);
+    const { model, prompt } = req.body;
+    const result = await runPaidMusicOffline({ apiKey, model, prompt });
+    res.json(result);
+  } catch (error) {
+    const { status, body } = formatErrorResponse(error);
+    res.status(status).json(body);
+  }
+});
+
+app.post("/api/paid/deep-research", async (req, res) => {
+  try {
+    const apiKey = resolvePaidApiKey(req);
+    const { agent, prompt } = req.body;
+    const result = await startDeepResearch({ apiKey, agent, prompt });
+    res.json(result);
+  } catch (error) {
+    const { status, body } = formatErrorResponse(error);
+    res.status(status).json(body);
+  }
+});
+
+app.get("/api/paid/deep-research/:id", async (req, res) => {
+  try {
+    const apiKey = resolvePaidApiKey(req);
+    const result = await pollDeepResearch({ apiKey, interactionId: req.params.id });
     res.json(result);
   } catch (error) {
     const { status, body } = formatErrorResponse(error);
@@ -202,6 +281,9 @@ server.listen(port, "127.0.0.1", () => {
     `[gemini-api-lab] Free Tier Guard: ${isPaidModelsAllowed() ? "OFF (paid models enabled)" : "ON (free models only)"}`,
   );
   console.log(
-    `[gemini-api-lab] .env GEMINI_API_KEY: ${hasEnvApiKey() ? "configured" : "not set (you can set it in .env or Web UI)"}`,
+    `[gemini-api-lab] .env GEMINI_API_KEY (free): ${hasEnvApiKey() ? "configured" : "not set"}`,
+  );
+  console.log(
+    `[gemini-api-lab] .env GEMINI_PAID_API_KEY (paid): ${hasPaidEnvApiKey() ? "configured" : "not set"}`,
   );
 });

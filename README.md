@@ -4,6 +4,7 @@
 
 ## 特性与隐私安全设计
 
+- **免费/付费双 Key 自动分流**：本地 `.env` 支持分开配置 `GEMINI_API_KEY`（免费项目，专供 `/api/free/*` 与 `/ws/live`）和 `GEMINI_PAID_API_KEY`（付费 Tier 1+ 项目，专供 `/api/paid/*`），避免误用付费 Key 跑免费实验。
 - **免费模式安全锁（Free Tier Guard）**：后端 `server/client.ts` 默认只允许调用免费白名单内的模型（`ALLOW_PAID_MODELS=false`），从服务端拦截误调付费模型。
 - **隐私严格隔离**：`.env` 与 `.local/` 已被 `.gitignore` 排除；页面临时输入的 API Key 仅存当前浏览器 `sessionStorage`，通过本机请求头传给 `127.0.0.1:8787`；Live API 通过本机 WebSocket 代理转发，不向前端暴露 `.env` 密钥。
 - **Web + CLI 双栖**：所有免费场景均拆分为独立 TypeScript 模块（`server/scenarios/free/`），既可在 Web 页面一键体验，也可通过 `pnpm scenario <name>` 单独命令行直跑。
