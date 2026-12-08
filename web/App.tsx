@@ -5,7 +5,16 @@ import {
   type FreeScenarioId,
   type FreeScenarioSpec,
 } from "../shared/catalog";
-import { getSessionApiKey, setSessionApiKey } from "./api";
+import {
+  getDirectAllowPaid,
+  getSessionApiKey,
+  getSessionPaidApiKey,
+  setDirectAllowPaid,
+  setRuntimeMode,
+  setSessionApiKey,
+  setSessionPaidApiKey,
+  type RuntimeMode,
+} from "./api";
 import {
   AgentsRoboticsPanel,
   DecisionsPanel,
@@ -95,11 +104,15 @@ function readTabFromHash(): ActiveTab {
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() => readTabFromHash());
+  const [runtimeMode, setRuntimeModeState] = useState<RuntimeMode>("direct");
   const [hasEnvApiKey, setHasEnvApiKey] = useState(false);
   const [hasPaidEnvApiKey, setHasPaidEnvApiKey] = useState(false);
-  const [allowPaidModels, setAllowPaidModels] = useState(false);
-  const [sessionKey, setSessionKeyState] = useState(() => getSessionApiKey());
-  const [keyInput, setKeyInput] = useState("");
+  const [allowPaidModels, setAllowPaidModels] = useState(() => getDirectAllowPaid());
+  const [sessionFreeKey, setSessionFreeKeyState] = useState(() => getSessionApiKey());
+  const [sessionPaidKey, setSessionPaidKeyState] = useState(() => getSessionPaidApiKey());
+  const [keyDrawerOpen, setKeyDrawerOpen] = useState(false);
+  const [freeKeyDraft, setFreeKeyDraft] = useState("");
+  const [paidKeyDraft, setPaidKeyDraft] = useState("");
   const [sharedAudio, setSharedAudio] = useState<SharedAudioPayload | null>(null);
 
   const navigate = (tab: ActiveTab) => {
@@ -117,33 +130,67 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    fetch("/api/health", { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("no backend");
+        return r.json();
+      })
       .then((data) => {
         if (data?.ok) {
+          setRuntimeMode("local");
+          setRuntimeModeState("local");
           setHasEnvApiKey(Boolean(data.hasEnvApiKey));
           setHasPaidEnvApiKey(Boolean(data.hasPaidEnvApiKey));
           setAllowPaidModels(Boolean(data.allowPaidModels));
+        } else {
+          setRuntimeMode("direct");
+          setRuntimeModeState("direct");
         }
       })
       .catch(() => {
-        // backend may still be starting
-      });
+        setRuntimeMode("direct");
+        setRuntimeModeState("direct");
+      })
+      .finally(() => clearTimeout(timer));
   }, []);
 
-  const saveSessionKey = () => {
-    setSessionApiKey(keyInput);
-    setSessionKeyState(keyInput.trim());
-    setKeyInput("");
+  const applyKeys = () => {
+    if (freeKeyDraft.trim()) {
+      setSessionApiKey(freeKeyDraft);
+      setSessionFreeKeyState(freeKeyDraft.trim());
+      setFreeKeyDraft("");
+    }
+    if (paidKeyDraft.trim()) {
+      setSessionPaidApiKey(paidKeyDraft);
+      setSessionPaidKeyState(paidKeyDraft.trim());
+      setPaidKeyDraft("");
+    }
+    setKeyDrawerOpen(false);
   };
 
-  const clearSessionKey = () => {
+  const clearAllSessionKeys = () => {
     setSessionApiKey("");
-    setSessionKeyState("");
+    setSessionPaidApiKey("");
+    setSessionFreeKeyState("");
+    setSessionPaidKeyState("");
+  };
+
+  const toggleDirectPaidLock = () => {
+    if (runtimeMode !== "direct") return;
+    const next = !allowPaidModels;
+    setDirectAllowPaid(next);
+    setAllowPaidModels(next);
   };
 
   const activeScenario: FreeScenarioSpec | undefined = FREE_SCENARIOS.find(
     (s) => s.id === activeTab,
+  );
+
+  const freeReady = Boolean(sessionFreeKey || (runtimeMode === "local" && hasEnvApiKey));
+  const paidReady = Boolean(
+    sessionPaidKey || sessionFreeKey || (runtimeMode === "local" && (hasPaidEnvApiKey || hasEnvApiKey)),
   );
 
   return (
@@ -151,41 +198,99 @@ export const App: React.FC = () => {
       <header className="topbar">
         <div className="brand">
           <strong>Gemini API Lab</strong>
-          <span className="badge badge-ok">
-            {allowPaidModels ? "付费模型已解锁" : "免费模式安全锁 ON"}
+          <span className="badge badge-muted">
+            {runtimeMode === "local" ? "本地代理模式" : "纯静态直连模式"}
           </span>
+          {runtimeMode === "direct" ? (
+            <button
+              className={`badge-btn ${allowPaidModels ? "badge-warn" : "badge-ok"}`}
+              onClick={toggleDirectPaidLock}
+              title="点击切换付费模型安全锁"
+            >
+              {allowPaidModels ? "付费模型已解锁（点击锁定）" : "免费安全锁 ON（点击解锁付费）"}
+            </button>
+          ) : (
+            <span className={`badge ${allowPaidModels ? "badge-warn" : "badge-ok"}`}>
+              {allowPaidModels ? "付费模型已解锁" : "免费模式安全锁 ON"}
+            </span>
+          )}
         </div>
 
         <div className="key-bar">
-          {sessionKey ? (
-            <>
-              <span className="badge badge-warn">使用浏览器临时会话 Key（不落盘）</span>
-              <button className="btn-ghost" onClick={clearSessionKey}>
-                清除临时 Key
-              </button>
-            </>
+          {freeReady ? (
+            <span className="badge badge-ok">
+              {sessionFreeKey ? "免费/默认 Key (会话)" : "免费 Key (.env)"}
+            </span>
           ) : (
-            <>
-              {hasEnvApiKey ? (
-                <span className="badge badge-ok">免费 Key 已就绪</span>
-              ) : (
-                <span className="badge badge-danger">未配置免费 Key</span>
-              )}
-              {hasPaidEnvApiKey && <span className="badge badge-warn">付费 Key 已就绪</span>}
-            </>
+            <span className="badge badge-danger">未配置 API Key</span>
           )}
-          <input
-            type="password"
-            placeholder="临时粘贴 AIza... Key（仅存当前会话）"
-            value={keyInput}
-            onChange={(e) => setKeyInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && keyInput.trim() && saveSessionKey()}
-          />
-          <button className="btn-ghost" disabled={!keyInput.trim()} onClick={saveSessionKey}>
-            应用
+          {sessionPaidKey ? (
+            <span className="badge badge-warn">付费专属 Key (会话)</span>
+          ) : runtimeMode === "local" && hasPaidEnvApiKey ? (
+            <span className="badge badge-warn">付费 Key (.env)</span>
+          ) : paidReady && allowPaidModels ? (
+            <span className="badge badge-muted">付费区复用主 Key</span>
+          ) : null}
+
+          <button className="btn-ghost" onClick={() => setKeyDrawerOpen((v) => !v)}>
+            {keyDrawerOpen ? "收起 Key 配置" : "配置 API Key"}
           </button>
+          {(sessionFreeKey || sessionPaidKey) && (
+            <button className="btn-ghost" onClick={clearAllSessionKeys}>
+              清除会话 Key
+            </button>
+          )}
         </div>
       </header>
+
+      {keyDrawerOpen && (
+        <div className="key-drawer">
+          <div className="key-drawer-inner">
+            <p className="muted small">
+              所有页面填写的 Key 仅保存在当前浏览器 <code>sessionStorage</code>（关闭标签页即清除）。
+              {runtimeMode === "direct"
+                ? "当前为纯静态直连模式，请求由你的浏览器直接发往 Google 官方端点，不经过任何第三方服务器。"
+                : "当前为本地开发模式，页面填写的 Key 会临时覆盖本地 .env。"}
+            </p>
+            <div className="form-grid">
+              <label>
+                免费 / 默认 API Key（必填）
+                <input
+                  type="password"
+                  placeholder={sessionFreeKey ? "已设置（重新输入可覆盖）" : "粘贴 AIza... 主 Key"}
+                  value={freeKeyDraft}
+                  onChange={(e) => setFreeKeyDraft(e.target.value)}
+                />
+              </label>
+              <label>
+                付费专属 API Key（选填，用于免费/付费项目分流）
+                <input
+                  type="password"
+                  placeholder={
+                    sessionPaidKey
+                      ? "已设置（重新输入可覆盖）"
+                      : "留空则付费区默认复用上面的主 Key"
+                  }
+                  value={paidKeyDraft}
+                  onChange={(e) => setPaidKeyDraft(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="action-row">
+              <button
+                className="btn-primary"
+                disabled={!freeKeyDraft.trim() && !paidKeyDraft.trim()}
+                onClick={applyKeys}
+              >
+                保存到当前会话
+              </button>
+              <button className="btn-ghost" onClick={() => setKeyDrawerOpen(false)}>
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="main-grid">
         <aside className="sidebar">

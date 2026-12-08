@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
+import { GoogleGenAI, Modality, type Session } from "@google/genai";
 import type { FreeScenarioSpec } from "../../shared/catalog";
-import { getSessionApiKey } from "../api";
+import { getRuntimeMode, getSessionApiKey } from "../api";
 
 interface Props {
   scenario: FreeScenarioSpec;
@@ -38,6 +39,7 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const directSessionRef = useRef<Session | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const playCtxRef = useRef<AudioContext | null>(null);
@@ -82,6 +84,14 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
 
   const disconnect = () => {
     stopMic();
+    if (directSessionRef.current) {
+      try {
+        directSessionRef.current.close();
+      } catch {
+        // ignore
+      }
+      directSessionRef.current = null;
+    }
     if (wsRef.current) {
       try {
         wsRef.current.send(JSON.stringify({ type: "close" }));
@@ -102,9 +112,64 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const connect = () => {
+  const connect = async () => {
     disconnect();
     setLogs([]);
+
+    if (getRuntimeMode() === "direct") {
+      const apiKey = getSessionApiKey();
+      if (!apiKey) {
+        appendLog("system", "错误：纯静态直连模式下，请先在顶部填入免费/默认 API Key。");
+        return;
+      }
+      appendLog("system", `正在通过浏览器直连 Google Live API (${model})...`);
+      try {
+        const ai = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
+        const isTranscribeOnly = model.includes("transcribe");
+        const modalities =
+          isTranscribeOnly || responseMode === "text" ? [Modality.TEXT] : [Modality.AUDIO];
+        const session = await ai.live.connect({
+          model,
+          config: {
+            responseModalities: modalities,
+            ...(systemInstruction.trim()
+              ? { systemInstruction: { parts: [{ text: systemInstruction.trim() }] } }
+              : {}),
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+          },
+          callbacks: {
+            onopen: () => {
+              setConnected(true);
+              appendLog("system", `已直连 ${model}（模态：${modalities.join(", ")}）`);
+            },
+            onmessage: (serverMsg) => {
+              const sc = serverMsg.serverContent;
+              if (sc?.inputTranscription?.text) appendLog("input_transcript", sc.inputTranscription.text);
+              if (sc?.outputTranscription?.text) appendLog("output_transcript", sc.outputTranscription.text);
+              for (const part of sc?.modelTurn?.parts ?? []) {
+                if (part.text) appendLog("model", part.text);
+                if (part.inlineData?.data) playPcm24k(part.inlineData.data);
+              }
+            },
+            onerror: (err) => {
+              appendLog("system", `错误：${err.message || "Live API 连接失败"}`);
+            },
+            onclose: (ev) => {
+              setConnected(false);
+              stopMic();
+              directSessionRef.current = null;
+              appendLog("system", `会话已关闭：${ev.reason || ""}`);
+            },
+          },
+        });
+        directSessionRef.current = session;
+      } catch (err) {
+        appendLog("system", `错误：${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
+
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws/live`);
     wsRef.current = ws;
@@ -150,7 +215,7 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
   };
 
   const startMic = async () => {
-    if (!wsRef.current || !connected) return;
+    if ((!wsRef.current && !directSessionRef.current) || !connected) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
@@ -159,12 +224,19 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
       const source = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(4096, 1, 1);
       processor.onaudioprocess = (e) => {
-        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
         const input = e.inputBuffer.getChannelData(0);
+        const audioBase64 = float32ToPcm16Base64(input);
+        if (directSessionRef.current) {
+          directSessionRef.current.sendRealtimeInput({
+            audio: { data: audioBase64, mimeType: "audio/pcm;rate=16000" },
+          });
+          return;
+        }
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
         wsRef.current.send(
           JSON.stringify({
             type: "audio",
-            audioBase64: float32ToPcm16Base64(input),
+            audioBase64,
             mimeType: "audio/pcm;rate=16000",
           }),
         );
@@ -179,9 +251,14 @@ export const LivePanel: React.FC<Props> = ({ scenario }) => {
   };
 
   const sendText = () => {
-    if (!wsRef.current || !connected || !textInput.trim()) return;
-    wsRef.current.send(JSON.stringify({ type: "text", text: textInput.trim() }));
-    appendLog("user", textInput.trim());
+    if ((!wsRef.current && !directSessionRef.current) || !connected || !textInput.trim()) return;
+    const text = textInput.trim();
+    if (directSessionRef.current) {
+      directSessionRef.current.sendRealtimeInput({ text });
+    } else {
+      wsRef.current?.send(JSON.stringify({ type: "text", text }));
+    }
+    appendLog("user", text);
     setTextInput("");
   };
 

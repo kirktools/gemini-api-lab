@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { getSessionApiKey, postScenario, type ApiResult } from "../api";
+import { pollDeepResearchApi, postScenario, type ApiResult } from "../api";
 import { ResultInspector } from "./ResultInspector";
 
 const PaidLockNotice: React.FC<{ allowPaidModels: boolean }> = ({ allowPaidModels }) => (
@@ -388,17 +388,7 @@ export const PaidDeepResearchPanel: React.FC<{ allowPaidModels: boolean }> = ({
     setPollingStatus(`任务已创建（${interactionId}），正在后台联网调研，每 5 秒自动轮询...`);
     pollTimerRef.current = setInterval(async () => {
       try {
-        const headers: Record<string, string> = {};
-        const sessionKey = getSessionApiKey();
-        if (sessionKey) headers["x-gemini-api-key"] = sessionKey;
-        const r = await fetch(`/api/paid/deep-research/${encodeURIComponent(interactionId)}`, {
-          headers,
-        });
-        const pollRes = (await r.json()) as ApiResult<{
-          interactionId: string;
-          status: string;
-          text: string;
-        }>;
+        const pollRes = await pollDeepResearchApi(interactionId);
         setResult(pollRes);
         if (!pollRes.ok) {
           stopPolling();

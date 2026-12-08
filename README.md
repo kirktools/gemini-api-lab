@@ -40,6 +40,12 @@ pnpm dev
 
 打开浏览器访问 `http://localhost:5173` 即可使用。
 
+## 纯静态站点部署（GitHub Pages / Vercel / Cloudflare Pages）
+
+本项目已内置**本地代理 / 纯静态直连双模式**：
+- 执行 `pnpm build` 生成纯静态产物 `dist/web/`（已启用相对资源路径 `base: "./"` 与零依赖 Hash 路由）。
+- 直接将 `dist/web/` 部署到任意静态托管平台即可使用：访问时页面会自动探测到无本地后端并切换为**纯静态直连模式**，用户在顶部点击「配置 API Key」填入自己的免费 Key（以及可选的付费专属 Key），请求由浏览器直接发往 Google 官方端点，Key 仅存当前浏览器 `sessionStorage`，关闭标签页自动清除。
+
 ## 常用命令
 
 ```bash
