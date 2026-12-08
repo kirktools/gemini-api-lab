@@ -197,6 +197,7 @@ export const App: React.FC = () => {
     <div className="layout">
       <header className="topbar">
         <div className="brand">
+          <img src="./favicon.svg" alt="Gemini API Lab" width={24} height={24} />
           <strong>Gemini API Lab</strong>
           <span className="badge badge-muted">
             {runtimeMode === "local" ? "本地代理模式" : "纯静态直连模式"}

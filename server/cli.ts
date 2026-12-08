@@ -68,7 +68,7 @@ async function main() {
     const res = await runTts({
       apiKey,
       model: "gemini-3.8-flash-lite-tts",
-      text: "Hello Kirk! Welcome to Gemini API Lab.",
+      text: "Hello! Welcome to Gemini API Lab.",
       style: "Friendly and clear",
     });
     console.log({

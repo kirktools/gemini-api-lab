@@ -12,4 +12,4 @@
 ## 安全锁说明
 
 在本地 `.env` 中，默认 `ALLOW_PAID_MODELS=false`，后端 `server/client.ts` 会强制拦截不在免费白名单中的模型，避免意外产生费用。
-当你未来给 `KirkTranslation` 项目绑定结算并准备测试付费模型时，再开启 `ALLOW_PAID_MODELS=true` 并在此目录补充对应场景模块即可。
+当你给付费测试项目绑定结算并准备测试付费模型时，在本地 `.env` 配置 `GEMINI_PAID_API_KEY` 与 `ALLOW_PAID_MODELS=true`（或在静态页面顶部填入付费 Key 并解锁安全锁）即可直接运行。

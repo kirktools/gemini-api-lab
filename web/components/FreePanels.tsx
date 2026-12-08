@@ -66,7 +66,7 @@ export const TextMultimodalPanel: React.FC<{ scenario: FreeScenarioSpec }> = ({ 
       setImagePreview("");
       setSystemInstruction("Extract structured fields from the user note.");
       setPrompt(
-        "明天下午3点前需要给 KirkTranslation 项目补一个 503 重试机制，优先级高，负责人 Kirk。",
+        "明天下午3点前需要给翻译工具补一个 HTTP 503 自动重试机制，优先级高，负责人 Alex。",
       );
     } else {
       setUseJsonSchema(false);
